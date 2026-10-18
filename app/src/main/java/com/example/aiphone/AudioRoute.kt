@@ -130,7 +130,7 @@ object AudioRoute {
     class Watcher(private val am: AudioManager, private val onChange: () -> Unit) {
         private val ht = HandlerThread("audio-route").also { it.start() }
         private val handler = Handler(ht.looper)
-        private val fire = Runnable { try { onChange() } catch (_: Throwable) {} }
+        private val fire = Runnable { try { onChange() } catch (ex: Throwable) { Bg.warn("音声機器の変更通知", ex) } }
         private var commListener: Any? = null
 
         private val deviceCb = object : AudioDeviceCallback() {
@@ -144,13 +144,13 @@ object AudioRoute {
         }
 
         fun start(): Watcher {
-            try { am.registerAudioDeviceCallback(deviceCb, handler) } catch (_: Throwable) {}
+            try { am.registerAudioDeviceCallback(deviceCb, handler) } catch (ex: Throwable) { Bg.warn("音声機器の監視登録", ex) }
             if (Build.VERSION.SDK_INT >= 31) {
                 try {
                     val l = AudioManager.OnCommunicationDeviceChangedListener { schedule() }
                     am.addOnCommunicationDeviceChangedListener(Executor { r -> handler.post(r) }, l)
                     commListener = l
-                } catch (_: Throwable) {}
+                } catch (ex: Throwable) { Bg.warn("通話機器変更の監視登録", ex) }
             }
             return this
         }

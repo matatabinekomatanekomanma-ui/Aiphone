@@ -43,7 +43,7 @@ object AskNotifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        try { NotificationManagerCompat.from(ctx).notify(NOTI_ID, n) } catch (_: SecurityException) {}
+        try { NotificationManagerCompat.from(ctx).notify(NOTI_ID, n) } catch (ex: SecurityException) { Bg.warn("確認通知(通知の権限がありません)", ex) }
     }
 
     /** 確認依頼ではない、本人への知らせ(AI の接続切れなど)。バイブ付き */
@@ -68,7 +68,7 @@ object AskNotifier {
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        try { NotificationManagerCompat.from(ctx).notify(NOTI_ID_INFO, n) } catch (_: SecurityException) {}
+        try { NotificationManagerCompat.from(ctx).notify(NOTI_ID_INFO, n) } catch (ex: SecurityException) { Bg.warn("案内通知(通知の権限がありません)", ex) }
     }
 
     fun cancel(ctx: Context) {
@@ -96,6 +96,6 @@ object AskNotifier {
                 val v = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 v?.vibrate(effect)
             }
-        } catch (_: Throwable) {}
+        } catch (ex: Throwable) { Bg.warn("バイブレーション", ex) }
     }
 }

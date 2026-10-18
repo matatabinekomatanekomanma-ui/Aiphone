@@ -70,6 +70,19 @@ object BridgeConnector {
     }
 
 
+    /** shell UID からアプリ自身に WRITE_SECURE_SETTINGS を付与する。 */
+    fun grantWriteSecureSettings(): Boolean {
+        val b = bridge ?: return false
+        return try {
+            val result = b.grantWriteSecureSettings()
+            Log.i(TAG, "grantWriteSecureSettings → $result")
+            result == "ok"
+        } catch (e: Exception) {
+            Log.w(TAG, "grantWriteSecureSettings remote failed", e)
+            false
+        }
+    }
+
     private val lock = Mutex()
     private var job: Job? = null
     private var connection: Any? = null

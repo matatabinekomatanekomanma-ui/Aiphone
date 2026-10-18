@@ -61,7 +61,7 @@ object VoiceTester {
         }
         track = tr
 
-        playThread = Thread({
+        playThread = Bg.thread({
             try {
                 while (true) {
                     val b = queue.take()
@@ -123,7 +123,7 @@ object VoiceTester {
         s.connect()
 
         // 保険: 30 秒で打ち切り
-        Thread({
+        Bg.thread({
             try { Thread.sleep(30000) } catch (_: Throwable) {}
             if (running.get()) end(if (got) "完了（時間切れ）" else "応答がありませんでした（時間切れ）")
         }, "voice-test-timeout").start()

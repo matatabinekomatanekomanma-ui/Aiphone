@@ -125,8 +125,8 @@ object CallRecorder {
         capRemoteLease = false; micRemoteLease = false
         session = s
         active.set(true)
-        mixThread = Thread({ mixLoop(s) }, "rec-mix").also { it.start() }
-        superviseThread = Thread({ superviseLoop() }, "rec-supervise").also { it.start() }
+        mixThread = Bg.thread({ mixLoop(s) }, "rec-mix").also { it.start() }
+        superviseThread = Bg.thread({ superviseLoop() }, "rec-supervise").also { it.start() }
         log("通話の録音を開始: ${RELATIVE_DIR}/${s.displayName} (音量=${gainPercent}%) ${diagnosticState()}")
     }
 
@@ -138,7 +138,7 @@ object CallRecorder {
         if (!wasActive) {
             // active フラグと remote lease が食い違う場合もあるため、遠隔セッションを念のため解放する。
             if (capRemoteLease || micRemoteLease || capFd != null || micFd != null) {
-                Thread({ stopStandalone(callBridgeStop = true); log("stop recovery complete ${diagnosticState()}") }, "rec-stop-recovery").start()
+                Bg.thread({ stopStandalone(callBridgeStop = true); log("stop recovery complete ${diagnosticState()}") }, "rec-stop-recovery").start()
             }
             return
         }
@@ -146,7 +146,7 @@ object CallRecorder {
         val mt = mixThread
         val sv = superviseThread
         session = null; mixThread = null; superviseThread = null
-        Thread({
+        Bg.thread({
             try { sv?.interrupt() } catch (_: Throwable) {}
             stopStandalone(callBridgeStop = true)
             try { mt?.join(2000) } catch (_: Throwable) {}
@@ -246,7 +246,7 @@ object CallRecorder {
         } catch (e: Throwable) {
             Log.w(TAG, "[rec] 録音の処理で例外: ${e.javaClass.simpleName}: ${e.message}")
             active.set(false) // finish は stop() 側が呼べないので、ここで仕上げる
-            try { s.finish() } catch (_: Throwable) {}
+            try { s.finish() } catch (ex: Throwable) { Bg.warn("録音の仕上げ(異常終了後)", ex) }
             session = null
         }
     }
@@ -317,7 +317,7 @@ object CallRecorder {
     private fun startStandaloneCapture(bridge: IAudioBridge, ctx: Context) {
         capStarting = true
         capRetryAt = System.currentTimeMillis() + 4000 // 失敗しても 4 秒は再試行しない
-        Thread({
+        Bg.thread({
             try {
                 val detected = CallAppDetector.resolve(bridge, ctx, 2_500L, { active.get() }) { log(it) }
                 var candidates = TargetApps.candidateUids(ctx)
@@ -326,7 +326,7 @@ object CallRecorder {
                     candidates = listOf(a to detected.uid) + candidates.filter { it.second != detected.uid }
                 }
                 for ((app, uid) in candidates) {
-                    if (!active.get()) return@Thread
+                    if (!active.get()) return@thread
                     val p = ParcelFileDescriptor.createPipe()
                     val res = try { bridge.startCapture(uid, CAPTURE_VARIANT, p[1]) } catch (e: Throwable) { "NG(exception): ${e.message}" }
                     try { p[1].close() } catch (_: Throwable) {}
@@ -337,14 +337,14 @@ object CallRecorder {
                             try { log("startCapture completed after recorder stop; sending immediate bridge.stopCapture"); log("bridge.stopCapture result=${bridge.stopCapture()}") } catch (e: Throwable) { log("bridge.stopCapture failed after race: ${e.javaClass.simpleName}: ${e.message}") }
                             capRemoteLease = false
                             try { p[0].close() } catch (_: Throwable) {}
-                            return@Thread
+                            return@thread
                         }
                         log("相手の声の取得を開始: ${app.label} uid=$uid")
                         capFd = p[0]
                         capRunning = true
                         TargetApps.rememberSuccess(uid)
                         readCapture(p[0])
-                        return@Thread
+                        return@thread
                     }
                     try { p[0].close() } catch (_: Throwable) {}
                     try { log("candidate startCapture NG; bridge.stopCapture result=${bridge.stopCapture()}") } catch (_: Throwable) {}
@@ -359,7 +359,7 @@ object CallRecorder {
     }
 
     private fun readCapture(fd: ParcelFileDescriptor) {
-        Thread({
+        Bg.thread({
             try {
                 FileInputStream(fd.fileDescriptor).use { ins ->
                     val buf = ByteArray(3840)
@@ -384,11 +384,11 @@ object CallRecorder {
     private fun startStandaloneMic(bridge: IAudioBridge) {
         micStarting = true
         micRetryAt = System.currentTimeMillis() + 4000
-        Thread({
+        Bg.thread({
             try {
                 // 音源の順は翻訳と同じ(+100 は privacySensitive=false。通話中でも通る組み合わせを先に試す)
                 for (src in intArrayOf(101, 7, 107, 106)) {
-                    if (!active.get()) return@Thread
+                    if (!active.get()) return@thread
                     val p = ParcelFileDescriptor.createPipe()
                     val res = try { bridge.startMicCapture(src, p[1]) } catch (e: Throwable) { "NG(exception): ${e.message}" }
                     try { p[1].close() } catch (_: Throwable) {}
@@ -399,13 +399,13 @@ object CallRecorder {
                             try { log("startMicCapture completed after recorder stop; sending immediate bridge.stopMicCapture"); log("bridge.stopMicCapture result=${bridge.stopMicCapture()}") } catch (e: Throwable) { log("bridge.stopMicCapture failed after race: ${e.javaClass.simpleName}: ${e.message}") }
                             micRemoteLease = false
                             try { p[0].close() } catch (_: Throwable) {}
-                            return@Thread
+                            return@thread
                         }
                         log("自分のマイクの録音を開始 (source=$src)")
                         micFd = p[0]
                         micRunning = true
                         readMic(p[0])
-                        return@Thread
+                        return@thread
                     }
                     log("startMicCapture NG source=$src result=${res.take(220)}")
                     try { p[0].close() } catch (_: Throwable) {}
@@ -421,7 +421,7 @@ object CallRecorder {
 
     /** 特権マイク(16kHz s16le mono)を 48kHz にして渡す */
     private fun readMic(fd: ParcelFileDescriptor) {
-        Thread({
+        Bg.thread({
             val up = Up3()
             try {
                 FileInputStream(fd.fileDescriptor).use { ins ->

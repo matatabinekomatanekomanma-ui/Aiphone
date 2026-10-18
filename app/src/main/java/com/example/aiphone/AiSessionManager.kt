@@ -83,7 +83,8 @@ object AiSessionManager {
             try {
                 val p = bridge.captureLevel()
                 if (p > maxPeak) maxPeak = p
-            } catch (_: Throwable) {
+            } catch (ex: Throwable) {
+                Bg.warn("captureLevel", ex)
             }
             try { Thread.sleep(150) } catch (_: InterruptedException) { break }
         }
@@ -138,7 +139,7 @@ object AiSessionManager {
         gemini = session
         session.connect()
 
-        Thread({
+        Bg.thread({
             try {
                 // 通話アプリは OS の音声状態(通話用の録音/再生をしているアプリ)から特定する。
                 // 「音量が出たものを採用」は、相手が無言だと全候補が無音になり、先頭候補(楽天リンク)で続行して外れていた
@@ -150,7 +151,7 @@ object AiSessionManager {
                 }
                 if (candidates.isEmpty()) {
                     failStop("対応する通話アプリが見つかりません")
-                    return@Thread
+                    return@thread
                 }
                 var chosenUid = uid
                 var pipeCap0: ParcelFileDescriptor? = null
@@ -199,7 +200,7 @@ object AiSessionManager {
                     if (!capRes.startsWith("OK")) {
                         try { pipeCap[0].close() } catch (_: Throwable) {}
                         failStop("取得失敗")
-                        return@Thread
+                        return@thread
                     }
                     pipeCap0 = pipeCap[0]
                     chosenUid = fbUid
@@ -208,7 +209,7 @@ object AiSessionManager {
 
                 val pipeInj = ParcelFileDescriptor.createPipe()
                 // パイプの先読みを最小にする（既定 64KB ≒ 0.7秒分が溜まり、割り込みで止められない）
-                try { Os.fcntlInt(pipeInj[1].fileDescriptor, 1031 /* F_SETPIPE_SZ */, 4096) } catch (_: Throwable) {}
+                try { Os.fcntlInt(pipeInj[1].fileDescriptor, 1031 /* F_SETPIPE_SZ */, 4096) } catch (ex: Throwable) { Bg.warn("パイプ縮小(F_SETPIPE_SZ)", ex) }
                 val injRes = s.startInject(chosenUid, INJECT_VARIANT, pipeInj[0])
                 if (injRes.startsWith("OK")) TargetApps.rememberSuccess(chosenUid)
                 try { pipeInj[0].close() } catch (_: Throwable) {}
@@ -218,13 +219,13 @@ object AiSessionManager {
                     try { s.stopCapture() } catch (_: Throwable) {}
                     try { pipeCapRead.close() } catch (_: Throwable) {}
                     failStop("注入失敗")
-                    return@Thread
+                    return@thread
                 }
 
                 setStatus("AI通話中")
                 AiCallService.refreshBubble()
 
-                captureThread = Thread({
+                captureThread = Bg.thread({
                     val down = Downsampler3x()
                     try {
                         FileInputStream(pipeCapRead.fileDescriptor).use { ins ->
@@ -254,7 +255,7 @@ object AiSessionManager {
                     }
                 }, "cap-to-gemini").also { it.start() }
 
-                injectThread = Thread({
+                injectThread = Bg.thread({
                     // 20ms ずつ実時間に合わせて送る。先読みを 40ms 程度に抑えれば、
                     // 割り込み時に「まだ送っていない分」をアプリ側で捨てられる。
                     val chunk = 1920 // 48kHz s16le mono の 20ms
@@ -310,7 +311,7 @@ object AiSessionManager {
                 }, "gemini-to-inj").also { it.start() }
 
                 val chosenDetected = detected != null && chosenUid == detected.uid
-                levelThread = Thread({
+                levelThread = Bg.thread({
                     var quiet = 0
                     var heard = false
                     var warned = false
@@ -361,9 +362,9 @@ object AiSessionManager {
         gemini = null
         injectQueue.clear()
         releaseLocalTrack()
-        Thread({
-            try { BridgeConnector.bridge?.stopCapture() } catch (_: Throwable) {}
-            try { BridgeConnector.bridge?.stopInject() } catch (_: Throwable) {}
+        Bg.thread({
+            try { BridgeConnector.bridge?.stopCapture() } catch (ex: Throwable) { Bg.warn("stopCapture", ex) }
+            try { BridgeConnector.bridge?.stopInject() } catch (ex: Throwable) { Bg.warn("stopInject", ex) }
             try { captureThread?.join(1000) } catch (_: Throwable) {}
             try { injectThread?.join(1000) } catch (_: Throwable) {}
             try { levelThread?.join(500) } catch (_: Throwable) {}
@@ -593,9 +594,8 @@ object AiSessionManager {
         appCtx?.let { AskNotifier.cancel(it) }
     }
 
-    /** 個人情報カードの固定ボタン。値の取得可否は index でのみ決まる(AI の出力では決まらない) */
+    /** 個人情報カードの固定ボタン(0=許可 / 1=許可しない / 2=折り返す)。値の取得可否は index でのみ決まる(AI の出力では決まらない) */
     const val PII_ALLOW = 0
-    const val PII_DENY = 1
     const val PII_CALLBACK = 2
     private val PII_OPTIONS = listOf("許可して伝える", "許可しない(お伝えできないと断る)", "あとで折り返すと伝える")
 
@@ -905,7 +905,7 @@ object AiSessionManager {
             track.play()
             localTrack = track
             localQueue.clear()
-            localThread = Thread({
+            localThread = Bg.thread({
                 try {
                     while (true) {
                         val b = localQueue.take()
@@ -917,7 +917,7 @@ object AiSessionManager {
                         }
                     }
                 } catch (_: InterruptedException) {
-                } catch (_: Throwable) {}
+                } catch (ex: Throwable) { Bg.warn("ローカル再生スレッド", ex) }
             }, "ai-local-play").also { it.start() }
             log("ローカル再生開始 (VOICE_COMMUNICATION / ${rate}Hz)")
         } catch (e: Throwable) {
@@ -933,7 +933,7 @@ object AiSessionManager {
         localQueue.clear()
         try {
             localTrack?.let { it.pause(); it.flush(); it.play() }
-        } catch (_: Throwable) {}
+        } catch (ex: Throwable) { Bg.warn("割り込み時のローカル再生バッファ破棄", ex) }
     }
 
     private fun releaseLocalTrack() {

@@ -218,39 +218,29 @@ class AudioBridgeService : IAudioBridge.Stub {
         return "failed: ${logs.toString().trim()}"
     }
 
+    /**
+     * shell UID でこのアプリ自身に WRITE_SECURE_SETTINGS を付与する。
+     * 初回の priv-kit 接続時に呼ばれ、再起動後の自動復帰に使用する。
+     */
+    override fun grantWriteSecureSettings(): String {
+        val pkg = BuildConfig.APPLICATION_ID
+        val cmd = listOf("pm", "grant", pkg, "android.permission.WRITE_SECURE_SETTINGS")
+        return try {
+            val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+            val output = proc.inputStream.bufferedReader().readText().trim()
+            val code = proc.waitFor()
+            Log.i(TAG, "grantWriteSecureSettings package=$pkg exit=$code output=$output")
+            if (code == 0) "ok" else "failed: exit=$code ${output.take(400)}"
+        } catch (e: Throwable) {
+            Log.w(TAG, "grantWriteSecureSettings failed", e)
+            "failed: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
     private var cap: Session? = null
     private var inj: Session? = null
     @Volatile private var peak = 0
     private val ctx: Context by lazy { prepareEnv() }
-
-    // ---------- 診断 ----------
-    override fun diagnose(targetUid: Int): String {
-        val sb = StringBuilder()
-        sb.appendLine("process uid=${Process.myUid()} sdk=${Build.VERSION.SDK_INT} (${Build.VERSION.RELEASE}) ${Build.MANUFACTURER} ${Build.MODEL}")
-        sb.appendLine("target uid=$targetUid")
-        for (n in listOf("AudioPolicy", "AudioMix", "AudioMixingRule", "AudioPolicyConfig")) {
-            sb.appendLine("class $n: " + try { Class.forName(pkg + n); "OK" } catch (_: Throwable) { "NG" })
-        }
-        try {
-            val rc = Class.forName(pkg + "AudioMixingRule")
-            val mc = Class.forName(pkg + "AudioMix")
-            val rbm = Class.forName(pkg + "AudioMixingRule\$Builder").methods.map { it.name }.toSet()
-            sb.appendLine("MIX_ROLE_INJECTOR=${ic(rc, "MIX_ROLE_INJECTOR", -1)} RULE_UID=${ic(rc, "RULE_MATCH_UID", -1)} " +
-                "RULE_USAGE=${ic(rc, "RULE_MATCH_ATTRIBUTE_USAGE", -1)} RULE_PRESET=${ic(rc, "RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET", -1)}")
-            sb.appendLine("ROUTE_LOOP_BACK=${ic(mc, "ROUTE_FLAG_LOOP_BACK", -1)} ROUTE_RENDER=${ic(mc, "ROUTE_FLAG_RENDER", -1)} " +
-                "ROUTE_LOOP_BACK_RENDER=${ic(mc, "ROUTE_FLAG_LOOP_BACK_RENDER", -1)}")
-            sb.appendLine("setTargetMixRole: ${"setTargetMixRole" in rbm}  allowPrivilegedPlaybackCapture: ${"allowPrivilegedPlaybackCapture" in rbm}")
-        } catch (e: Throwable) {
-            sb.appendLine("定数/メソッド確認失敗: ${err(e)}")
-        }
-        sb.appendLine("shell環境(ShellContext/ActivityThread): " + try { step("prepareEnv(診断)") { ctx }; "OK" } catch (e: Throwable) { "NG ${err(e)}" })
-        sb.appendLine("shell権限:")
-        sb.append(permissionStatus())
-        t("diagnose:\n$sb")
-        buildReport("診断", null)
-        return sb.toString() + "(詳細レポートは logcat タグ RLAudio / 「レポート取得」ボタン)"
-
-    }
 
     // ---------- 相手音声の取得 ----------
     override fun startCapture(targetUid: Int, variant: Int, sink: ParcelFileDescriptor): String {
@@ -707,7 +697,7 @@ class AudioBridgeService : IAudioBridge.Stub {
     private fun close(s: Session) {
         s.running = false
         try { s.thread?.join(500) } catch (_: Throwable) {}
-        s.closers.forEach { try { it() } catch (_: Throwable) {} }
+        s.closers.forEach { try { it() } catch (ex: Throwable) { Bg.warn("セッション終了処理", ex) } }
         try {
             val r = AudioManager::class.java.getMethod("unregisterAudioPolicy", Class.forName(pkg + "AudioPolicy")).invoke(s.am, s.policy)
             t("unregisterAudioPolicy OK (戻り値=$r)")

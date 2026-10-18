@@ -6,7 +6,6 @@ interface IAudioBridge {
     // Shizuku の規約: destroy は 16777114 固定
     void destroy() = 16777114;
 
-    String diagnose(int targetUid) = 1;
     // 相手音声を取得し PCM(s16le/mono) を書き込む。特権パターンは16kHz、それ以外は48kHz(戻り値の rate= 参照)
     String startCapture(int targetUid, int variant, in ParcelFileDescriptor sink) = 2;
     String stopCapture() = 3;
@@ -26,4 +25,6 @@ interface IAudioBridge {
 
     // いま録音/再生している音声クライアントの一覧(通話アプリの特定用)。1 行 1 クライアント(R=録音 / P=再生)。失敗時は "NG: ..."
     String listAudioClients() = 11;
+    // One-time, user-initiated shell grant used to enable opt-in boot recovery.
+    String grantWriteSecureSettings() = 12;
 }

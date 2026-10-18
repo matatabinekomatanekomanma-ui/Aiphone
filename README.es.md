@@ -2,13 +2,13 @@
 
 **Otros idiomas:** [日本語](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md)
 
-Aiphone es una aplicación experimental para Android cuyo objetivo es ayudar a preparar de antemano el propósito y los puntos clave de una llamada y permitir que una IA atienda parte de una llamada saliente iniciada por el usuario. También incluye una función experimental de traducción de voz bidireccional mediante Gemini API.
+Aiphone es una aplicación experimental para Android cuyo objetivo es ayudar a preparar de antemano el propósito y los puntos clave de una llamada y permitir que una IA atienda parte de las llamadas del usuario, salientes o entrantes. También incluye una función experimental de traducción de voz bidireccional mediante Gemini API.
 
 > **Software experimental en una fase inicial.** La interfaz y la usabilidad todavía no están pulidas. El comportamiento puede variar según el dispositivo y la aplicación de llamadas. No confíe únicamente en la IA para llamadas importantes relacionadas con contratos, dinero, asuntos médicos, organismos públicos u otras decisiones relevantes.
 
 ## Funciones
 
-- Preparar el propósito y los puntos clave antes de llamar, y permitir que la IA responda durante una llamada saliente.
+- Preparar el propósito y los puntos clave antes de llamar, y permitir que la IA responda durante una llamada saliente o entrante.
 - Sesión de llamada en la que la IA responde según lo que diga la otra persona y el contexto de la conversación.
 - Traducción de voz bidireccional con Gemini Live, con selección de idioma de origen y de destino.
 - Guardar datos personales en el dispositivo y solicitar permiso al usuario antes de revelar determinados datos.
@@ -19,7 +19,6 @@ Las grabaciones incluyen la voz de la otra persona y el audio que le llega, incl
 
 ### Ideas futuras
 
-- Atención de llamadas entrantes por IA
 - Transcripción automática y archivo del contenido de las llamadas
 
 La grabación de llamadas ya está implementada. La transcripción automática y el archivo de las conversaciones siguen siendo posibles funciones futuras.
@@ -57,10 +56,12 @@ priv-kit es una biblioteca para iniciar y administrar procesos privilegiados de 
 2. Abra la guía de configuración de priv-kit en los ajustes de Aiphone y siga los pasos de emparejamiento y conexión.
 3. Introduzca su propia clave de Gemini API.
 4. Introduzca sus datos personales, el propósito de la llamada, la información que debe comunicar o confirmar y los límites de decisión de la IA.
-5. Conceda los permisos necesarios y active la función en la llamada saliente que quiera que atienda la IA.
+5. Conceda los permisos necesarios y active la función en la llamada que quiera que atienda la IA.
 6. Para traducir, seleccione su idioma y el de la otra persona en la pantalla de traducción antes de iniciar la función.
 
-Los nombres de los ajustes y las pantallas de Android pueden variar según el dispositivo y la versión del sistema. Si falla la conexión, consulte la guía y el diagnóstico de la aplicación.
+La recuperación automática tras reiniciar y la espera de Aiphone en segundo plano están activadas de forma predeterminada. En la primera conexión correcta con priv-kit, la aplicación intenta conceder `WRITE_SECURE_SETTINGS` mediante el puente shell. Después del reinicio, espera al Wi-Fi, intenta volver a activar la depuración inalámbrica y reconectar priv-kit, y arranca el servicio de supervisión de llamadas de Aiphone en segundo plano. Como la depuración inalámbrica puede activarse automáticamente, úselo solo en redes de confianza. Las restricciones de Android y del fabricante pueden impedir la recuperación.
+
+Los nombres de los ajustes y las pantallas de Android pueden variar según el dispositivo y la versión del sistema. Si falla la conexión, consulte la guía de la aplicación.
 
 ## Privacidad y seguridad
 
@@ -68,7 +69,7 @@ Lea el [aviso de privacidad](PRIVACY.es.md). El audio de las llamadas y el texto
 
 No utilice la aplicación para ocultar que participa una IA. El usuario es responsable de informar a la otra persona sobre la participación de la IA, obtener los consentimientos necesarios para procesar audio o grabar, tratar los datos personales conforme a la ley y comprobar las leyes y condiciones aplicables.
 
-En algunas llamadas VoIP, la aplicación no puede determinar con fiabilidad la dirección de la llamada. Por seguridad, omitirá el inicio automático de la IA; confirme que se trata de una llamada saliente y active la función manualmente desde la aplicación.
+Que la IA se inicie automáticamente depende de si hay un motivo de llamada (o una traducción) configurado, no de la dirección de la llamada (saliente o entrante). Si lo hay, la IA se inicia al comenzar la llamada. En una llamada sin nada configurado, la ventana flotante aparece en estado «AI OFF»; pulse «AI ON» cuando lo desee y la IA se iniciará sin motivo de llamada.
 
 ## Compilación
 
@@ -87,5 +88,3 @@ Las bibliotecas de terceros siguen sujetas a sus propias licencias. Consulte [TH
 ## Descargo de responsabilidad
 
 El software se proporciona «TAL CUAL», sin garantías de funcionamiento, precisión ni disponibilidad continua. La IA puede interpretar mal el habla, traducir incorrectamente o responder de forma inexacta. Verifique los resultados y no delegue decisiones importantes ni consentimientos únicamente en la IA sin supervisión.
-
-Si la dirección de la llamada aparece como `UNKNOWN`, consulte la [guía de diagnóstico de llamadas VoIP](VOIP_DIAGNOSTICS.es.md).

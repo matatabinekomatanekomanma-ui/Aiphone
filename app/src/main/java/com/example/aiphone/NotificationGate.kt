@@ -102,7 +102,8 @@ class NotificationGate(
                         .setData("package:${activity.packageName}".toUri())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
-            } catch (_: Exception) {
+            } catch (ex: Exception) {
+                Bg.warn("アプリ詳細設定を開けません", ex)
             }
         }
     }

@@ -2,13 +2,13 @@
 
 **Languages:** [日本語](README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [한국어](README.ko.md) · [Español](README.es.md)
 
-Aiphone is an experimental Android app intended to help users prepare the purpose and key points of a phone call, then let an AI assistant handle parts of an outgoing call initiated by the user. It also includes experimental two-way voice translation using the Gemini API.
+Aiphone is an experimental Android app intended to help users prepare the purpose and key points of a phone call, then let an AI assistant handle parts of the user's phone calls, outgoing or incoming. It also includes experimental two-way voice translation using the Gemini API.
 
 > **Early-stage experimental software.** The UI and usability are not yet polished. Behavior may vary by device and calling app. Do not rely on the AI alone for important calls involving contracts, money, medical matters, government services, or other consequential decisions.
 
 ## Features
 
-- Prepare the purpose and key points of a call before dialing, and let AI respond during an outgoing call.
+- Prepare the purpose and key points of a call before dialing, and let AI respond during an outgoing or incoming call.
 - A call session that lets AI respond to the other party's speech and the conversation context.
 - Two-way voice translation with Gemini Live; users can choose the source and target languages.
 - Save personal details on the device and request user permission before AI discloses selected details.
@@ -19,7 +19,6 @@ Recordings include the other party's voice and the audio delivered to them, incl
 
 ### Planned ideas
 
-- AI handling of incoming calls
 - Automatic call transcription and transcript storage
 
 Call recording is implemented. Automatically transcribing and archiving call contents remains a possible future feature.
@@ -57,10 +56,12 @@ priv-kit is a library for starting and managing a privileged Android process. Ai
 2. Open the priv-kit setup guide from Aiphone's Settings and follow its pairing and connection steps.
 3. Enter your own Gemini API key in the app.
 4. Enter personal details and the purpose, key messages, questions, and decision boundaries for the call.
-5. Grant the required permissions and enable AI assistance for an outgoing call you want it to handle.
+5. Grant the required permissions and enable AI assistance for a call you want it to handle.
 6. For translation, choose your language and the other party's language on the translation screen before starting.
 
-Settings names and Android screens vary by device and OS version. If connection fails, check the in-app guide and diagnostics.
+Automatic recovery after reboot and Aiphone background standby are enabled by default. On the first successful priv-kit connection, the app attempts to grant `WRITE_SECURE_SETTINGS` through its shell bridge. After reboot it waits for Wi-Fi, attempts to re-enable Wireless debugging and reconnect priv-kit, and starts the Aiphone call-monitor service in the background. Because Wireless debugging may be turned on automatically, use this only on networks you trust. Android background restrictions and device-manufacturer behavior may prevent recovery.
+
+Settings names and Android screens vary by device and OS version. If connection fails, check the in-app guide.
 
 ## Privacy and safety
 
@@ -68,9 +69,7 @@ Read [the privacy notice](PRIVACY.en.md). Call audio and related text may be sen
 
 Do not use the app to hide the fact that an AI is participating. You are responsible for explaining the AI's role to the other party, obtaining any required consent for audio processing or recording, handling personal data lawfully, and checking applicable laws and service terms.
 
-For some VoIP calls, the app cannot reliably determine call direction. In that case, it skips automatic AI startup for safety; confirm that the call is outgoing and start the feature manually from the app.
-
-If call direction is `UNKNOWN`, see the [VoIP call-direction diagnostics guide](VOIP_DIAGNOSTICS.en.md).
+Whether AI starts automatically depends on whether a call brief (or translation) is set, not on call direction (outgoing or incoming). If one is set, AI starts when a call begins. For a call with nothing set, the overlay appears in the "AI OFF" state; tap "AI ON" when you want it, and AI starts without a brief.
 
 ## Build
 

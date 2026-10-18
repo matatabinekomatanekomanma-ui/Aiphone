@@ -50,13 +50,15 @@ Cuando la opción «Grabar audio de llamadas» está activada en Ajustes (activa
 - Para grabar, la aplicación captura el audio reproducido por la app de llamadas mediante acceso privilegiado (priv-kit) y, cuando no se usa IA ni traducción, también graba tu micrófono.
 - La grabación puede requerir el consentimiento de la otra persona. Eres responsable de cumplir la ley e informar a la otra persona.
 
-### Registros de diagnóstico de la dirección de llamada
+### Registros de diagnóstico
 
-Cuando no se puede determinar la dirección de una llamada, los registros de diagnóstico pueden incluir el modo de AudioManager, configuraciones de grabación/reproducción de audio, tipos de dispositivos de audio, nombres de paquetes y UID de aplicaciones VoIP compatibles e información visible de procesos. Si el usuario concede el acceso de uso de Android, también pueden registrarse eventos recientes y marcas de tiempo de esas aplicaciones VoIP. Estos registros no incluyen intencionadamente contenido de audio, números de teléfono, contactos ni claves API. Permanecen en Android Logcat y pueden quedar expuestos si se recopilan o comparten mediante ADB; revíselos antes de compartirlos.
+Los registros de diagnóstico (usados para detectar llamadas y comprobar la grabación) pueden incluir el modo de AudioManager, configuraciones de grabación/reproducción de audio, tipos de dispositivos de audio, nombres de paquetes y UID de aplicaciones VoIP compatibles e información visible de procesos. Si el usuario concede el acceso de uso de Android, también pueden registrarse eventos recientes y marcas de tiempo de esas aplicaciones VoIP. Estos registros no incluyen intencionadamente contenido de audio, números de teléfono, contactos ni claves API. Permanecen en Android Logcat y pueden quedar expuestos si se recopilan o comparten mediante ADB; revíselos antes de compartirlos.
 
 ## 5. priv-kit y depuración inalámbrica
 
 La aplicación utiliza priv-kit y la depuración inalámbrica de Android para conectarse a un puente que se ejecuta en un proceso privilegiado con permisos `shell`. Esto se usa para funciones como el encaminamiento del audio de llamadas y proporciona más acceso que una aplicación Android normal. Configúrelo solo en dispositivos de confianza y gestione cuidadosamente el emparejamiento y el acceso a la red.
+
+La recuperación automática tras reiniciar está activada de forma predeterminada. En la primera conexión con priv-kit, la aplicación intenta conceder `WRITE_SECURE_SETTINGS` mediante el puente shell. Después del arranque, espera al Wi-Fi y, si dispone del permiso, intenta volver a activar la depuración inalámbrica y reconectar priv-kit. También inicia el servicio de supervisión de llamadas de Aiphone en segundo plano. Como la depuración inalámbrica puede activarse automáticamente, úselo solo en redes de confianza. Las restricciones del fabricante y de Android pueden impedir que funcione.
 
 ## 6. Servicios de terceros y responsabilidad del usuario
 

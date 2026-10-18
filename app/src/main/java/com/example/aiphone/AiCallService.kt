@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import priv.kit.core.Privilege
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 通話検知・セット中の通話でのAI起動・戻るアイコン表示を担当するフォアグラウンドサービス。
@@ -119,7 +120,15 @@ class AiCallService : Service() {
 
         fun setForeground(fg: Boolean) {
             appInForeground = fg
-            refreshBubble()
+            val svc = instance
+            if (fg && svc != null) {
+                // When the user brings Aiphone to the foreground, it is legal to add the
+                // microphone FGS type (if RECORD_AUDIO was granted). Boot startup deliberately
+                // begins with specialUse only on Android 14+.
+                svc.handler.post { svc.startAsForeground() }
+            } else {
+                refreshBubble()
+            }
         }
     }
 
@@ -131,6 +140,7 @@ class AiCallService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lastWarnText: String? = null
+    private val secureSettingsGrantInProgress = AtomicBoolean(false)
 
     private val warnRunnable = object : Runnable {
         override fun run() {
@@ -158,6 +168,23 @@ class AiCallService : Service() {
                     val result = OverlayPermissionHelper.ensure(this@AiCallService, "bridge-connected")
                     Log.i(TAG, "[overlay-diag] bridge-connected result=$result")
                     if (result.granted) handler.post { updateBubble() }
+
+                    // The old checkbox handler granted this permission. Do it automatically now
+                    // that boot recovery is always enabled; the shell bridge is the authority for
+                    // this grant, and no UI/background permission bypass is attempted.
+                    if (!PrivAutoReconnect.hasWriteSecureSettings(this@AiCallService) &&
+                        secureSettingsGrantInProgress.compareAndSet(false, true)) {
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val granted = BridgeConnector.grantWriteSecureSettings()
+                                Log.i(TAG, "automatic WRITE_SECURE_SETTINGS grant result=$granted")
+                            } catch (t: Throwable) {
+                                Log.w(TAG, "automatic WRITE_SECURE_SETTINGS grant failed", t)
+                            } finally {
+                                secureSettingsGrantInProgress.set(false)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -461,7 +488,10 @@ class AiCallService : Service() {
 
         // 翻訳(自分→相手)のアプリ側マイク録音用に、RECORD_AUDIO が許可済みなら microphone タイプも付ける。
         // (バックグラウンドの録音は OS に無音化されるため。付けられない環境では従来どおりの種別で起動する)
-        val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+        // Android 14+ disallows boot receivers from launching microphone foreground services.
+        // Only add the microphone type once the Activity has made the app visible.
+        val micOk = appInForeground &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

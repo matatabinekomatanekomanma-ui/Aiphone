@@ -53,7 +53,8 @@ object TargetApps {
                 val info = pm.getApplicationInfo(app.packageName, 0)
                 out.add(app to info.uid)
             } catch (_: PackageManager.NameNotFoundException) {
-            } catch (_: Throwable) {
+            } catch (ex: Throwable) {
+                Bg.warn("通話アプリの確認(getApplicationInfo)", ex)
             }
         }
         return out
@@ -134,7 +135,8 @@ object TargetApps {
                     if (prev == null || p.importance < prev) best[pkg] = p.importance
                 }
             }
-        } catch (_: Throwable) {
+        } catch (ex: Throwable) {
+            Bg.warn("実行中の通話アプリの確認", ex)
         }
         return best
     }

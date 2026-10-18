@@ -50,13 +50,15 @@ When "Record call audio" is turned on in Settings (on by default), every call is
 - To record, the app captures the call app's playback through privileged access (priv-kit) during the call, and also records your microphone when AI/translation is not in use.
 - Recording a call may require the other party's consent. You are responsible for the legality of recording and for informing the other party.
 
-### Call-direction diagnostic logs
+### Diagnostic logs
 
-When call direction is unknown, diagnostic logs may include AudioManager mode, audio recording/playback configuration, audio-device types, supported VoIP app package names and UIDs, and visible process information. If the user grants Android Usage Access, recent usage events and timestamps for supported VoIP apps may also be logged. These diagnostic logs do not intentionally include audio content, phone numbers, contacts, or API keys. Logs remain in Android Logcat and may be exposed if collected or shared through ADB; review them before sharing.
+Diagnostic logs (used to detect calls and check recording behavior) may include AudioManager mode, audio recording/playback configuration, audio-device types, supported VoIP app package names and UIDs, and visible process information. If the user grants Android Usage Access, recent usage events and timestamps for supported VoIP apps may also be logged. These diagnostic logs do not intentionally include audio content, phone numbers, contacts, or API keys. Logs remain in Android Logcat and may be exposed if collected or shared through ADB; review them before sharing.
 
 ## 5. priv-kit and Wireless debugging
 
 The app uses priv-kit and Android Wireless debugging to connect to a bridge running in a privileged process with shell permissions. This is used for functions such as call-audio routing and provides more powerful access than a normal Android app. Configure it only on trusted devices and carefully manage pairing and network access.
+
+Automatic recovery after reboot is enabled by default. On the first priv-kit connection, the app attempts to grant `WRITE_SECURE_SETTINGS` through the shell bridge. After boot, it waits for Wi-Fi and, if the permission is available, attempts to re-enable Wireless debugging and reconnect priv-kit. It also starts Aiphone’s call-monitor service in the background. Because Wireless debugging may be enabled automatically, use this only on networks you trust. Manufacturer-specific behavior and Android background restrictions may prevent it from working.
 
 ## 6. Third-party services and user responsibility
 

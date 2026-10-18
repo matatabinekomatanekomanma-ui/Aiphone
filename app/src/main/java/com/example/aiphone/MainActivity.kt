@@ -8,7 +8,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import android.view.View
@@ -17,13 +16,8 @@ import android.provider.Settings
 import android.util.Log
 import android.text.TextWatcher
 import android.text.Editable
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.Spinner
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -74,40 +68,12 @@ class MainActivity : AppCompatActivity() {
     /** コードからスイッチを動かしているときは、切り替え処理を走らせない */
     private var aiSwitchSyncing = false
     private lateinit var etApiKey: EditText
-    private lateinit var cbClearArmOnEnd: CheckBox
-    private lateinit var cbDeleteBriefOnEnd: CheckBox
-    private lateinit var cbRecordCalls: CheckBox
+    private var reconnectStatusJob: Job? = null
     private lateinit var prefs: SharedPreferences
     /** 暗号化済み API キーを復号できなかった場合、空欄のまま保存して既存値を消さない。 */
     private var apiKeyReadFailed = false
-    private var piiStorageWarningShown = false
 
-    // 話し方設定・試聴・チャット
-    private lateinit var spVoice: Spinner
-    private lateinit var spVadStart: Spinner
-    private lateinit var spVadEnd: Spinner
-    private lateinit var etVadSilence: EditText
-    private lateinit var spGemmaThinking: Spinner
-    private lateinit var spGemmaMaxAttempts: Spinner
-    private lateinit var etPrompt: EditText
-    private lateinit var etGemmaChatPrompt: EditText
-    private lateinit var etGemmaSummaryPrompt: EditText
-    private lateinit var etPiiName: EditText
-    private lateinit var etPiiKana: EditText
-    private lateinit var etPiiPhone: EditText
-    private lateinit var etPiiEmail: EditText
-    private lateinit var etPiiAddress: EditText
-    private lateinit var etPiiBirthday: EditText
-    private lateinit var etPiiCompany: EditText
-    private lateinit var etPiiNotes: EditText
-    private lateinit var etPiiAddressKana: EditText
-    private lateinit var etPiiCompanyKana: EditText
-    /** 項目キー → 「許可なしで伝えてよい」チェックボックス */
-    private val cbAutoPii = LinkedHashMap<String, CheckBox>()
-    private lateinit var etTestLine: EditText
-    private lateinit var tvVoiceState: TextView
-    private lateinit var tvVoiceText: TextView
-    private lateinit var btnVoiceTest: Button
+    private lateinit var settingsTab: SettingsTabController
     private lateinit var chatView: ChatView
 
     // 設定タブの状態表示
@@ -144,86 +110,17 @@ class MainActivity : AppCompatActivity() {
         aiRow = findViewById(R.id.aiSwitchRow)
         tvAiState = findViewById(R.id.tvAiState)
         etApiKey = findViewById(R.id.etApiKey)
-        cbClearArmOnEnd = findViewById(R.id.cbClearArmOnEnd)
-        cbDeleteBriefOnEnd = findViewById(R.id.cbDeleteBriefOnEnd)
-        cbRecordCalls = findViewById(R.id.cbRecordCalls)
         tabs = findViewById(R.id.tabs)
-        spVoice = findViewById(R.id.spVoice)
-        spVadStart = findViewById(R.id.spVadStart)
-        spVadEnd = findViewById(R.id.spVadEnd)
-        etVadSilence = findViewById(R.id.etVadSilence)
-        spGemmaThinking = findViewById(R.id.spGemmaThinking)
-        spGemmaMaxAttempts = findViewById(R.id.spGemmaMaxAttempts)
-        etPrompt = findViewById(R.id.etPrompt)
-        etPiiName = findViewById(R.id.etPiiName)
-        etPiiKana = findViewById(R.id.etPiiKana)
-        etPiiPhone = findViewById(R.id.etPiiPhone)
-        etPiiEmail = findViewById(R.id.etPiiEmail)
-        etPiiAddress = findViewById(R.id.etPiiAddress)
-        etPiiBirthday = findViewById(R.id.etPiiBirthday)
-        etPiiCompany = findViewById(R.id.etPiiCompany)
-        etPiiNotes = findViewById(R.id.etPiiNotes)
-        etPiiAddressKana = findViewById(R.id.etPiiAddressKana)
-        etPiiCompanyKana = findViewById(R.id.etPiiCompanyKana)
-        cbAutoPii["name"] = findViewById(R.id.cbAutoName)
-        cbAutoPii["phone"] = findViewById(R.id.cbAutoPhone)
-        cbAutoPii["email"] = findViewById(R.id.cbAutoEmail)
-        cbAutoPii["address"] = findViewById(R.id.cbAutoAddress)
-        cbAutoPii["birthday"] = findViewById(R.id.cbAutoBirthday)
-        cbAutoPii["company"] = findViewById(R.id.cbAutoCompany)
-        cbAutoPii["notes"] = findViewById(R.id.cbAutoNotes)
-        etTestLine = findViewById(R.id.etTestLine)
-        tvVoiceState = findViewById(R.id.tvVoiceState)
-        tvVoiceText = findViewById(R.id.tvVoiceText)
-        btnVoiceTest = findViewById(R.id.btnVoiceTest)
         chatView = ChatView(this, findViewById(R.id.chatScroll), findViewById<LinearLayout>(R.id.chatContainer))
         setupCallHistoryClearButton()
         askCard = AskCardController(this, REQ_MIC).also { it.setup() }
 
-        spVoice.adapter = ArrayAdapter(
-            this, android.R.layout.simple_spinner_dropdown_item, GeminiVoices.all.map { it.label }
-        )
-        spVoice.setSelection(GeminiVoices.indexOf(prefs.getString(AiCallService.KEY_VOICE, GeminiVoices.DEFAULT) ?: GeminiVoices.DEFAULT))
-        spVoice.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                prefs.edit { putString(AiCallService.KEY_VOICE, GeminiVoices.all[pos].name) }
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        setupVadControls()
-        setupGemmaThinking()
-        setupGemmaMaxAttempts()
-        setupGemmaPromptEditors()
-        val appLanguageCode = AppLanguage.resolvedCode(this)
-        etPrompt.setText(prefs.getString(AiCallService.KEY_PROMPT, null)
-            ?.takeIf { it.isNotBlank() && !GeminiLiveSession.isLegacyDefault(it) }
-            ?: GeminiLiveSession.defaultPrompt(appLanguageCode))
-        run {
-            val pii = PersonalInfo.load(prefs)
-            if (PersonalInfo.lastLoadHadError && !piiStorageWarningShown) {
-                piiStorageWarningShown = true
-                Toast.makeText(this, AppLanguage.tr("保存済み個人情報の一部を安全に読み込み・移行できません。元データを空欄で上書きしないよう、該当欄の再入力まで保存を保留します。", this), Toast.LENGTH_LONG).show()
-            }
-            etPiiName.setText(pii.name)
-            etPiiKana.setText(pii.kana)
-            etPiiPhone.setText(pii.phone)
-            etPiiEmail.setText(pii.email)
-            etPiiAddress.setText(pii.address)
-            etPiiBirthday.setText(pii.birthday)
-            etPiiCompany.setText(pii.company)
-            etPiiNotes.setText(pii.notes)
-            etPiiAddressKana.setText(pii.addressKana)
-            etPiiCompanyKana.setText(pii.companyKana)
-            cbAutoPii.forEach { (k, cb) -> cb.isChecked = k in pii.autoAllow }
-        }
-        etTestLine.setText(prefs.getString(AiCallService.KEY_TEST_LINE, null)?.takeIf { it.isNotBlank() }
-            ?: "もしもし、お電話ありがとうございます。ご用件をお伺いします。")
-        setupPiiAutoSave()
-        findViewById<Button>(R.id.btnPromptReset).setOnClickListener {
-            etPrompt.setText(GeminiLiveSession.defaultPrompt(AppLanguage.resolvedCode(this)))
-        }
-        btnVoiceTest.setOnClickListener { startVoiceTest() }
-        findViewById<Button>(R.id.btnVoiceStop).setOnClickListener { VoiceTester.stop() }
+        settingsTab = SettingsTabController(
+            activity = this,
+            prefs = prefs,
+            apiKey = { GeminiKeyChecker.clean(etApiKey.text.toString()) },
+            saveAll = { savePrefs() },
+        ).also { it.setup() }
         pageSettings = findViewById(R.id.pageSettings)
         pageCall = findViewById(R.id.pageCall)
         pagePrep = findViewById(R.id.pagePrep)
@@ -278,9 +175,6 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, AppLanguage.tr("保存済みAPIキーを復号できません。既存データを保護するため自動で上書きしません。", this), Toast.LENGTH_LONG).show()
             }
         }
-        cbClearArmOnEnd.isChecked = prefs.getBoolean(AiCallService.KEY_CLEAR_ARM_ON_END, true)
-        cbDeleteBriefOnEnd.isChecked = prefs.getBoolean(AiCallService.KEY_DELETE_BRIEF_ON_END, false)
-        cbRecordCalls.isChecked = prefs.getBoolean(AiCallService.KEY_RECORD_CALLS, true)
 
         AiSessionManager.onStatus = { s -> setStatus(s) }
 
@@ -295,45 +189,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnGetKey).setOnClickListener { openApiKeyPage() }
         findViewById<Button>(R.id.btnGuidePriv).setOnClickListener { SetupGuideActivity.start(this, SetupGuideContent.PRIV) }
         findViewById<Button>(R.id.btnGuideGemini).setOnClickListener { SetupGuideActivity.start(this, SetupGuideContent.GEMINI) }
-        cbClearArmOnEnd.setOnCheckedChangeListener { _, checked ->
-            prefs.edit { putBoolean(AiCallService.KEY_CLEAR_ARM_ON_END, checked) }
-        }
-        cbDeleteBriefOnEnd.setOnCheckedChangeListener { _, checked ->
-            prefs.edit { putBoolean(AiCallService.KEY_DELETE_BRIEF_ON_END, checked) }
-        }
-        cbRecordCalls.setOnCheckedChangeListener { _, checked ->
-            prefs.edit { putBoolean(AiCallService.KEY_RECORD_CALLS, checked) }
-        }
-        val sbGain = findViewById<SeekBar>(R.id.sbRecordGain)
-        val tvGain = findViewById<TextView>(R.id.tvRecordGain)
-        val savedGain = AiCallService.recordGain(prefs)
-        sbGain.progress = (savedGain - CallRecorder.MIN_GAIN) / 10
-        tvGain.text = "${CallRecorder.MIN_GAIN + sbGain.progress * 10}%"
-        sbGain.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                val pct = CallRecorder.MIN_GAIN + progress * 10
-                tvGain.text = "$pct%"
-                if (fromUser) prefs.edit { putInt(AiCallService.KEY_RECORD_GAIN_V2, pct) }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar) {}
-            override fun onStopTrackingTouch(sb: SeekBar) {}
-        })
-
-        setupSettingsSections()
-        val cbHear = findViewById<CheckBox>(R.id.cbTrHearOriginal)
-        val cbEcho = findViewById<CheckBox>(R.id.cbTrEchoTarget)
-        cbHear.isChecked = TranslateStore.hearOriginal(prefs)
-        cbEcho.isChecked = TranslateStore.echoTarget(prefs)
-        cbHear.setOnCheckedChangeListener { _, checked ->
-            prefs.edit {
-                putBoolean(TranslateStore.KEY_HEAR_ORIGINAL, checked)
-                putBoolean(TranslateStore.KEY_MUTE_ORIGINAL, !checked)
-            }
-        }
-        cbEcho.setOnCheckedChangeListener { _, checked ->
-            prefs.edit { putBoolean(TranslateStore.KEY_ECHO_TARGET, checked) }
-        }
-
         log("起動 build=${AudioBridgeService.BUILD}")
         log("1) ワイヤレスデバッグ(priv-kit)  2) APIキー  3) 電話権限・オーバーレイ許可  4) セット中の通話でAI起動")
         ensureRuntimePermissions()
@@ -359,7 +214,7 @@ class MainActivity : AppCompatActivity() {
         showPage(startPage)
         tabs.getTabAt(startPage)?.select()
         handleIntent(intent)
-        setupLanguageSelector()
+        settingsTab.setupLanguageSelector()
         AppLanguage.localizeTree(findViewById(R.id.main), this)
 
         // 言語設定が個人情報セクション内に移動したため、切替後も同じ位置に戻す。
@@ -375,30 +230,6 @@ class MainActivity : AppCompatActivity() {
             outState.putInt(STATE_SETTINGS_SCROLL_Y, pageSettings.scrollY)
         }
         super.onSaveInstanceState(outState)
-    }
-
-    private fun setupLanguageSelector() {
-        val spinner = findViewById<Spinner>(R.id.spinnerLanguage)
-        val languageOptions = AppLanguage.options
-        spinner.adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_dropdown_item,
-            languageOptions.map { AppLanguage.localizeLanguageOption(it.code, this) },
-        )
-        val selected = AppLanguage.selectedCode(this)
-        spinner.setSelection(languageOptions.indexOfFirst { it.code == selected }.coerceAtLeast(0), false)
-        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val chosen = languageOptions.getOrNull(position)?.code ?: return
-                if (chosen != AppLanguage.selectedCode(this@MainActivity)) {
-                    // 言語切替で Activity を再生成する前に、編集中のプロンプト等を保存する。
-                    savePrefs()
-                    prefs.edit { putString(AppLanguage.PREF_KEY, chosen) }
-                    recreate()
-                }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -418,34 +249,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startVoiceTest() {
-        savePrefs()
-        val key = GeminiKeyChecker.clean(etApiKey.text.toString())
-        when {
-            key.isBlank() -> { tvVoiceState.text = AppLanguage.tr("先に Gemini API キーを設定してください", this); return }
-            AiSessionManager.running.get() -> { tvVoiceState.text = AppLanguage.tr("AI通話中は試聴できません", this); return }
-            VoiceTester.running.get() -> return
-        }
-        val voice = GeminiVoices.all[spVoice.selectedItemPosition].name
-        val prompt = PersonalInfo.fillName(prefs, etPrompt.text.toString().ifBlank { GeminiLiveSession.defaultPrompt(AppLanguage.resolvedCode(this)) })
-        val line = etTestLine.text.toString().ifBlank { "もしもし" }
-        tvVoiceText.text = ""
-        tvVoiceText.visibility = View.GONE
-        btnVoiceTest.isEnabled = false
-        VoiceTester.start(
-            apiKey = key, prompt = prompt, voice = voice, testLine = line,
-            onText = { t ->
-                runOnUiThread {
-                    tvVoiceText.visibility = View.VISIBLE
-                    tvVoiceText.append(t)
-                }
-            },
-            onState = { st -> runOnUiThread { tvVoiceState.text = AppLanguage.tr(st, this) } },
-            onFinished = { runOnUiThread { btnVoiceTest.isEnabled = true } },
-            languageCode = AppLanguage.resolvedCode(this)
-        )
-    }
-
     private fun showPage(pos: Int) {
         pageSettings.visibility = if (pos == PAGE_SETTINGS) View.VISIBLE else View.GONE
         pagePrep.visibility = if (pos == PAGE_PREP) View.VISIBLE else View.GONE
@@ -457,7 +260,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun privReady(): Pair<Boolean, String> {
         if (Privilege.serverState.value == null) {
-            return false to "ワイヤレスデバッグ未起動（「開始」でペアリング）"
+            return if (PrivAutoReconnect.isWirelessDebuggingEnabled(this)) {
+                if (PrivAutoReconnect.isReconnectInProgress()) {
+                    false to "ワイヤレスデバッグ有効・priv-kit の shell 接続を確認中"
+                } else {
+                    false to "ワイヤレスデバッグ有効・priv-kit 未接続（「設定」で接続を再試行）"
+                }
+            } else {
+                false to "ワイヤレスデバッグ未起動（「設定」でペアリング）"
+            }
         }
         if (!BridgeConnector.isAlive()) return false to "特権サーバー起動済み — ブリッジ未接続（自動接続中…）"
         return true to "priv-kit 接続済み (shell/ADB)"
@@ -630,7 +441,20 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AiCallService.setForeground(true)
-        // オーバーレイ権限など、他画面で変わる状態はここで再評価（定期ポーリングはしない）
+        // 設定画面から戻ったとき、Wireless debugging がONならペアリング済みのADB接続を再試行する。
+        PrivAutoReconnect.ensureForForeground(this) { refreshStatus() }
+        // boot receiver が開始した復帰処理と重なった場合も、完了/失敗後にチェック表示を更新する。
+        reconnectStatusJob?.cancel()
+        if (PrivAutoReconnect.isReconnectInProgress()) {
+            reconnectStatusJob = lifecycleScope.launch {
+                while (PrivAutoReconnect.isReconnectInProgress()) {
+                    refreshStatus()
+                    delay(750L)
+                }
+                refreshStatus()
+            }
+        }
+        // オーバーレイ権限など、他画面で変わる状態はここで再評価。
         refreshStatus()
         chatView.renderAll()
         ChatStore.listener = { m, isNew -> runOnUiThread { chatView.onMessage(m, isNew) } }
@@ -646,124 +470,9 @@ class MainActivity : AppCompatActivity() {
         AskUserStore.listener = null
         askCard.stopMic()
         savePrefs()
-        savePersonalInfo()
+        settingsTab.savePersonalInfo()
         AiCallService.setForeground(false)
         super.onPause()
-    }
-
-    /** 音声検出(VAD)の設定。変更するとすぐ保存し、次の通話から反映される */
-    private fun setupVadControls() {
-        val vad = VadSettings.load(prefs)
-        fun bind(sp: Spinner, key: String, current: Int) {
-            sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, VadSettings.SENSITIVITY_LABELS.map { AppLanguage.tr(it, this) })
-            sp.setSelection(current)
-            sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                    prefs.edit { putInt(key, pos) }
-                }
-                override fun onNothingSelected(p: AdapterView<*>?) {}
-            }
-        }
-        bind(spVadStart, AiCallService.KEY_VAD_START, vad.startSensitivity)
-        bind(spVadEnd, AiCallService.KEY_VAD_END, vad.endSensitivity)
-        etVadSilence.setText(vad.silenceMs.toString())
-        etVadSilence.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: android.text.Editable?) { saveVadSilence() }
-        })
-        etVadSilence.setOnFocusChangeListener { _, focused ->
-            if (!focused) {
-                // 範囲外・空欄は有効な値に直して表示する
-                saveVadSilence()
-                etVadSilence.setText(VadSettings.load(prefs).silenceMs.toString())
-            }
-        }
-    }
-
-    /** Gemma(準備タブ)の思考レベル。変更するとすぐ保存し、次の送信・まとめから反映される */
-    private fun setupGemmaThinking() {
-        spGemmaThinking.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, GemmaClient.THINKING_LABELS.map { AppLanguage.tr(it, this) })
-        spGemmaThinking.setSelection(GemmaClient.THINKING_LEVELS.indexOf(GemmaClient.thinkingFromPrefs(prefs)).coerceAtLeast(0))
-        spGemmaThinking.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                prefs.edit { putString(AiCallService.KEY_GEMMA_THINKING, GemmaClient.THINKING_LEVELS[pos]) }
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-    }
-
-    private fun setupGemmaMaxAttempts() {
-        val labels = (GemmaClient.MIN_MAX_ATTEMPTS..GemmaClient.MAX_MAX_ATTEMPTS).map { n -> when (AppLanguage.resolvedCode(this)) { "en" -> "$n attempts"; "zh-CN" -> "$n 次"; "zh-TW" -> "$n 次"; "ko" -> "${n}회"; "es" -> "$n intentos"; else -> "${n}回" } }
-        spGemmaMaxAttempts.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
-        val cur = GemmaClient.maxAttemptsFromPrefs(prefs)
-        spGemmaMaxAttempts.setSelection((cur - GemmaClient.MIN_MAX_ATTEMPTS).coerceIn(0, labels.size - 1))
-        spGemmaMaxAttempts.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                val n = pos + GemmaClient.MIN_MAX_ATTEMPTS
-                prefs.edit { putInt(AiCallService.KEY_GEMMA_MAX_ATTEMPTS, n) }
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
-        }
-    }
-
-
-    /** Gemma 用の2種類のプロンプトを設定画面で編集し、入力中も保存する。 */
-    private fun setupGemmaPromptEditors() {
-        etGemmaChatPrompt = findViewById(R.id.etGemmaChatPrompt)
-        etGemmaSummaryPrompt = findViewById(R.id.etGemmaSummaryPrompt)
-        val languageCode = AppLanguage.resolvedCode(this)
-
-        val savedChat = prefs.getString(AiCallService.KEY_GEMMA_CHAT_PROMPT, null)
-        etGemmaChatPrompt.setText(
-            savedChat?.takeIf { it.isNotBlank() && !GemmaClient.isDefaultChatPrompt(it) }
-                ?: GemmaClient.defaultChatPrompt(languageCode)
-        )
-        val savedSummary = prefs.getString(AiCallService.KEY_GEMMA_SUMMARY_PROMPT, null)
-        etGemmaSummaryPrompt.setText(
-            savedSummary?.takeIf { it.isNotBlank() && !GemmaClient.isDefaultSummaryPrompt(it) }
-                ?: GemmaClient.defaultSummaryPrompt(languageCode)
-        )
-
-        findViewById<Button>(R.id.btnGemmaChatPromptReset).setOnClickListener {
-            etGemmaChatPrompt.setText(GemmaClient.defaultChatPrompt(AppLanguage.resolvedCode(this)))
-        }
-        findViewById<Button>(R.id.btnGemmaSummaryPromptReset).setOnClickListener {
-            etGemmaSummaryPrompt.setText(GemmaClient.defaultSummaryPrompt(AppLanguage.resolvedCode(this)))
-        }
-
-        etGemmaChatPrompt.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                val value = s?.toString().orEmpty()
-                prefs.edit {
-                    putString(AiCallService.KEY_GEMMA_CHAT_PROMPT,
-                        if (value.isBlank() || GemmaClient.isDefaultChatPrompt(value)) "" else value)
-                }
-            }
-        })
-        etGemmaSummaryPrompt.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                val value = s?.toString().orEmpty()
-                prefs.edit {
-                    putString(AiCallService.KEY_GEMMA_SUMMARY_PROMPT,
-                        if (value.isBlank() || GemmaClient.isDefaultSummaryPrompt(value)) "" else value)
-                }
-            }
-        })
-    }
-
-    private fun saveVadSilence() {
-        val n = etVadSilence.text.toString().trim().toIntOrNull() ?: return
-        prefs.edit {
-            putInt(
-                AiCallService.KEY_VAD_SILENCE_MS,
-                n.coerceIn(VadSettings.MIN_SILENCE_MS, VadSettings.MAX_SILENCE_MS)
-            )
-        }
     }
 
     private fun savePrefs() {
@@ -777,28 +486,8 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, AppLanguage.tr("APIキーを安全に暗号化できなかったため保存しませんでした。", this), Toast.LENGTH_LONG).show()
             }
         }
-        prefs.edit {
-            putBoolean(AiCallService.KEY_CLEAR_ARM_ON_END, cbClearArmOnEnd.isChecked)
-            putBoolean(AiCallService.KEY_DELETE_BRIEF_ON_END, cbDeleteBriefOnEnd.isChecked)
-            putBoolean(AiCallService.KEY_RECORD_CALLS, cbRecordCalls.isChecked)
-            // 既定のままなら空で保存し、将来の既定プロンプト更新に追従させる
-            putString(AiCallService.KEY_PROMPT, etPrompt.text.toString().let {
-                if (GeminiLiveSession.isLegacyDefault(it) || it.isBlank()) "" else it
-            })
-            if (::etGemmaChatPrompt.isInitialized) {
-                val value = etGemmaChatPrompt.text.toString()
-                putString(AiCallService.KEY_GEMMA_CHAT_PROMPT,
-                    if (value.isBlank() || GemmaClient.isDefaultChatPrompt(value)) "" else value)
-            }
-            if (::etGemmaSummaryPrompt.isInitialized) {
-                val value = etGemmaSummaryPrompt.text.toString()
-                putString(AiCallService.KEY_GEMMA_SUMMARY_PROMPT,
-                    if (value.isBlank() || GemmaClient.isDefaultSummaryPrompt(value)) "" else value)
-            }
-            // 個人情報は入力のたびに自動保存する(savePersonalInfo)
-            putString(AiCallService.KEY_VOICE, GeminiVoices.all[spVoice.selectedItemPosition].name)
-            putString(AiCallService.KEY_TEST_LINE, etTestLine.text.toString())
-        }
+        // API キー以外(声・プロンプト・通話の設定など)は設定タブ側で保存する
+        if (::settingsTab.isInitialized) settingsTab.save()
     }
 
     /** 通知が使えることを確かめてから開始(ペアリングコードは通知の入力欄に入れるため必須) */
@@ -883,52 +572,6 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    /** 個人情報は入力のたびに自動保存する(入力が止まって 0.6 秒後。画面を離れるときは即保存) */
-    private val piiHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val piiSaveRunnable = Runnable { savePersonalInfo() }
-
-    private fun setupPiiAutoSave() {
-        val watcher = object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
-            override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                piiHandler.removeCallbacks(piiSaveRunnable)
-                piiHandler.postDelayed(piiSaveRunnable, 600)
-            }
-        }
-        listOf(
-            etPiiName, etPiiKana, etPiiPhone, etPiiEmail, etPiiAddress, etPiiBirthday,
-            etPiiCompany, etPiiNotes, etPiiAddressKana, etPiiCompanyKana,
-        ).forEach { it.addTextChangedListener(watcher) }
-        cbAutoPii.values.forEach { cb -> cb.setOnCheckedChangeListener { _, _ -> savePersonalInfo() } }
-    }
-
-    private fun savePersonalInfo() {
-        piiHandler.removeCallbacks(piiSaveRunnable)
-        val saved = PersonalInfo.save(
-            prefs,
-            PersonalInfo.Fields(
-                name = etPiiName.text.toString().trim(),
-                kana = etPiiKana.text.toString().trim(),
-                phone = etPiiPhone.text.toString().trim(),
-                email = etPiiEmail.text.toString().trim(),
-                address = etPiiAddress.text.toString().trim(),
-                birthday = etPiiBirthday.text.toString().trim(),
-                company = etPiiCompany.text.toString().trim(),
-                notes = etPiiNotes.text.toString().trim(),
-                addressKana = etPiiAddressKana.text.toString().trim(),
-                companyKana = etPiiCompanyKana.text.toString().trim(),
-                autoAllow = cbAutoPii.filterValues { it.isChecked }.keys.toSet(),
-            ),
-        )
-        if (saved) {
-            piiStorageWarningShown = false
-        } else if (!piiStorageWarningShown) {
-            piiStorageWarningShown = true
-            Toast.makeText(this, AppLanguage.tr("個人情報を安全に保存できませんでした。既存データを保護するため保存を中止しました。", this), Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun log(msg: String) {
         msg.chunked(3000).forEach { Log.i(TAG, "[app] $it") }
     }
@@ -970,25 +613,5 @@ class MainActivity : AppCompatActivity() {
         aiRow.setBackgroundResource(if (running) R.drawable.bg_ai_row_on else R.drawable.bg_ai_row_off)
         aiRow.alpha = if (stopping) 0.6f else 1f
     }
-    private fun setupSettingsSections() {
-        fun bind(headerId: Int, sectionId: Int, title: String, prefKey: String) {
-            val header = findViewById<TextView>(headerId)
-            val section = findViewById<View>(sectionId)
-            val open = prefs.getBoolean(prefKey, false)
-            section.visibility = if (open) View.VISIBLE else View.GONE
-            header.text = AppLanguage.tr((if (open) "▼ " else "▶ ") + title, this)
-            header.setOnClickListener {
-                val nowOpen = section.visibility != View.VISIBLE
-                section.visibility = if (nowOpen) View.VISIBLE else View.GONE
-                header.text = AppLanguage.tr((if (nowOpen) "▼ " else "▶ ") + title, this)
-                prefs.edit { putBoolean(prefKey, nowOpen) }
-            }
-        }
-        bind(R.id.headerSectionPersonal, R.id.sectionPersonal, "個人情報", "settings_section_personal")
-        bind(R.id.headerSectionPrep, R.id.sectionPrep, "準備", "settings_section_prep")
-        bind(R.id.headerSectionCall, R.id.sectionCall, "通話", "settings_section_call")
-        bind(R.id.headerSectionTranslate, R.id.sectionTranslate, "翻訳", "settings_section_translate")
-    }
-
 
 }

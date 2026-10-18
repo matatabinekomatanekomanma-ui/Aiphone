@@ -9,15 +9,6 @@ object PromptLocalization {
 
     fun normalizeCode(code: String?): String = code?.takeIf { it in supportedCodes } ?: "en"
 
-    fun languageName(code: String): String = when (normalizeCode(code)) {
-        "ja" -> "日本語"
-        "zh-CN" -> "简体中文"
-        "zh-TW" -> "繁體中文"
-        "ko" -> "한국어"
-        "es" -> "español"
-        else -> "English"
-    }
-
     /** Default speaking language follows the app's displayed language; explicit prompt requests win. */
     fun speakingLanguageRule(code: String): String = when (normalizeCode(code)) {
         "ja" -> """【話す言語】既定では日本語で話す。相手が別の言語で話しても、原則として日本語で返答する。ただし、ユーザーが設定したプロンプトや会話の中で別の言語を話すよう明示的に指定した場合は、その指定を優先する。"""

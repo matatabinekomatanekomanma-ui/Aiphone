@@ -73,7 +73,7 @@ class PrivMicTranscriber(
         }
         recogPipe = pipe
         startRecognizer(pipe[0])
-        Thread({ pump(bridge, pipe[1]) }, "priv-mic-pump").start()
+        Bg.thread({ pump(bridge, pipe[1]) }, "priv-mic-pump").start()
     }
 
     /** 話し終えたことにして、ここまでの録音を認識させる */
@@ -210,7 +210,7 @@ class PrivMicTranscriber(
                 if (!heard && peakSinceOpen <= 10 && now - openedAt > 2500 && srcIdx + 1 < SOURCES.size) {
                     Log.i(TAG, "[voice] source=${SOURCES[srcIdx]} は無音(peak=$peakSinceOpen)。次の音源へ切り替えます")
                     try { micFd?.close() } catch (_: Throwable) {}
-                    try { bridge.stopMicCapture() } catch (_: Throwable) {}
+                    try { bridge.stopMicCapture() } catch (ex: Throwable) { Bg.warn("stopMicCapture", ex) }
                     opened = openSource(bridge, srcIdx + 1)
                     if (opened == null) { micFd = null; failure = "マイクを使えません(使える音源がありません)"; break }
                     srcIdx = opened.first
@@ -237,7 +237,7 @@ class PrivMicTranscriber(
             if (!finished) failure = "音声入力エラー: ${e.javaClass.simpleName}"
         } finally {
             try { micFd?.close() } catch (_: Throwable) {}
-            try { bridge.stopMicCapture() } catch (_: Throwable) {}
+            try { bridge.stopMicCapture() } catch (ex: Throwable) { Bg.warn("stopMicCapture", ex) }
             // 書き込み側を閉じる = 音声の終わり。認識サービスが最終結果を返す
             try { out?.close() } catch (_: Throwable) { try { sink.close() } catch (_: Throwable) {} }
             if (out == null) try { sink.close() } catch (_: Throwable) {}

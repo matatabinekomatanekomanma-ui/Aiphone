@@ -226,7 +226,7 @@ object TranslateManager {
         usesMic = outgoing
         // 録音が自前で持っている取得・マイクを手放す(同時に 1 つしか持てないため)
         CallRecorder.releaseForSession()
-        Thread({ startAudioPaths(bridge, appCtx, muteOriginal, needIn, outgoing) }, "tr-start").start()
+        Bg.thread({ startAudioPaths(bridge, appCtx, muteOriginal, needIn, outgoing) }, "tr-start").start()
         return true
     }
 
@@ -260,7 +260,7 @@ object TranslateManager {
         try { appMic?.stop() } catch (_: Throwable) {}
         try { appMic?.release() } catch (_: Throwable) {}
         appMic = null
-        Thread({
+        Bg.thread({
             synchronized(pathLock) {
                 val b = BridgeConnector.bridge
                 try { b?.stopCapture() } catch (_: Throwable) {}
@@ -408,7 +408,7 @@ object TranslateManager {
                             break
                         }
                         log("${app.label} uid=$candUid: 取得OKだが無音 peak=$peak → 次を試行")
-                        try { bridge.stopCapture() } catch (_: Throwable) {}
+                        try { bridge.stopCapture() } catch (ex: Throwable) { Bg.warn("stopCapture", ex) }
                         try { fd.close() } catch (_: Throwable) {}
                         if (fallbackUid == null) {
                             fallbackUid = candUid
@@ -450,14 +450,14 @@ object TranslateManager {
                 if (outgoing) {
                     val p = ParcelFileDescriptor.createPipe()
                     // パイプの先読みを最小にする(既定 64KB ≒ 0.7 秒分が溜まるのを防ぐ)
-                    try { Os.fcntlInt(p[1].fileDescriptor, 1031 /* F_SETPIPE_SZ */, 4096) } catch (_: Throwable) {}
+                    try { Os.fcntlInt(p[1].fileDescriptor, 1031 /* F_SETPIPE_SZ */, 4096) } catch (ex: Throwable) { Bg.warn("パイプ縮小(F_SETPIPE_SZ)", ex) }
                     val injRes = bridge.startInject(chosenUid, INJECT_VARIANT, p[0])
                     if (injRes.startsWith("OK")) TargetApps.rememberSuccess(chosenUid)
                     try { p[0].close() } catch (_: Throwable) {}
                     log(injRes)
                     if (!injRes.startsWith("OK")) {
                         try { p[1].close() } catch (_: Throwable) {}
-                        if (incoming) { try { bridge.stopCapture() } catch (_: Throwable) {} }
+                        if (incoming) { try { bridge.stopCapture() } catch (ex: Throwable) { Bg.warn("stopCapture", ex) } }
                         try { capFd?.close() } catch (_: Throwable) {}
                         failStop("注入失敗")
                         return
@@ -490,7 +490,7 @@ object TranslateManager {
                 AiCallService.refreshBubble()
 
                 if (capFd != null) {
-                    captureThread = Thread({
+                    captureThread = Bg.thread({
                         val down = Downsampler3x()
                         val align = Pcm16Aligner()
                         try {
@@ -523,7 +523,7 @@ object TranslateManager {
                 }
 
                 if (injPipe != null) {
-                    injectThread = Thread({
+                    injectThread = Bg.thread({
                         // 20ms ずつ実時間に合わせて通話経路へ送る(AiSessionManager と同じ)
                         val chunk = 1920 // 48kHz s16le mono の 20ms
                         val leadNs = 40_000_000L
@@ -564,7 +564,7 @@ object TranslateManager {
                     incoming -> "相手→自分のみ"
                     else -> "自分→相手のみ"
                 }
-                levelThread = Thread({
+                levelThread = Bg.thread({
                     var lastDiagMs = 0L
                     while (running.get()) {
                         try {
@@ -611,7 +611,7 @@ object TranslateManager {
         log("取得(uid=$uid variant=$variant): $res")
         if (res.startsWith("OK")) return p[0]
         try { p[0].close() } catch (_: Throwable) {}
-        try { bridge.stopCapture() } catch (_: Throwable) {}
+        try { bridge.stopCapture() } catch (ex: Throwable) { Bg.warn("stopCapture", ex) }
         return null
     }
 
@@ -623,7 +623,8 @@ object TranslateManager {
             try {
                 val p = bridge.captureLevel()
                 if (p > maxPeak) maxPeak = p
-            } catch (_: Throwable) {
+            } catch (ex: Throwable) {
+                Bg.warn("captureLevel", ex)
             }
             try {
                 Thread.sleep(150)
@@ -637,7 +638,7 @@ object TranslateManager {
     /** 特権マイクのパイプを読んで「自分→相手」へ送るスレッドを起動する(作り直し時にも使う) */
     private fun startMicReader(micFd: ParcelFileDescriptor) {
         val gen = ++micGen
-        micThread = Thread({
+        micThread = Bg.thread({
             val align = Pcm16Aligner()
             try {
                 FileInputStream(micFd.fileDescriptor).use { ins ->
@@ -667,11 +668,11 @@ object TranslateManager {
         if (!running.get() || micEofRestarts >= 5) return
         micEofRestarts++
         val n = micEofRestarts
-        Thread({
-            try { Thread.sleep(500) } catch (_: InterruptedException) { return@Thread }
-            val b = BridgeConnector.bridge ?: return@Thread
+        Bg.thread({
+            try { Thread.sleep(500) } catch (_: InterruptedException) { return@thread }
+            val b = BridgeConnector.bridge ?: return@thread
             synchronized(pathLock) {
-                if (!running.get()) return@Thread
+                if (!running.get()) return@thread
                 log("マイクの入力が途切れたため取り直します #$n（イヤホンマイクの着脱・通話機器の切り替えなど）")
                 micGen++
                 try { b.stopMicCapture() } catch (_: Throwable) {}
@@ -691,7 +692,7 @@ object TranslateManager {
         val order = IntArray(all.size) { all[(it + micRotate) % all.size] }
         log("⚠ マイクが無音のまま(peak=0)。音源を変えて取り直します #$micRotate 順=${order.joinToString(",")}")
         micGen++ // 古い読み取りスレッドが「途切れた」と誤って取り直さないよう、世代を進める
-        try { bridge.stopMicCapture() } catch (_: Throwable) {}
+        try { bridge.stopMicCapture() } catch (ex: Throwable) { Bg.warn("stopMicCapture", ex) }
         val fd = startShellMic(bridge, order)
         if (fd != null) startMicReader(fd) else log("マイクの取り直しに失敗")
     }
@@ -764,7 +765,7 @@ object TranslateManager {
                 }.start()
                 micMode = "アプリ側 src=$src" + if (nonSensitive) "(非sensitive)" else ""
                 log("マイク(アプリ側 src=$src 非sensitive=$nonSensitive): 録音開始")
-                micThread = Thread({
+                micThread = Bg.thread({
                     val buf = ByteArray(3200) // 100ms
                     var lastDiag = 0L
                     try {
@@ -895,7 +896,7 @@ object TranslateManager {
             }
             t.play()
             track = t
-            thread = Thread({
+            thread = Bg.thread({
                 try {
                     while (true) {
                         val b = queue.take()
@@ -907,7 +908,7 @@ object TranslateManager {
                         }
                     }
                 } catch (_: InterruptedException) {
-                } catch (_: Throwable) {}
+                } catch (ex: Throwable) { Bg.warn("翻訳ローカル再生スレッド", ex) }
             }, "tr-local-play").also { it.start() }
             Log.i(TAG, "[translate] ローカル再生開始 (VOICE_COMMUNICATION / ${rate}Hz)")
             true

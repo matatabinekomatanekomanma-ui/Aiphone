@@ -91,6 +91,23 @@
                         android:text="設定方法" />
                 </LinearLayout>
 
+                <TextView
+                    android:id="@+id/tvAutoReconnectTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="再起動後の自動復帰（常時有効）"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvAutoReconnectHelp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_marginBottom="8dp"
+                    android:text="再起動後は Wi-Fi 接続を待ってワイヤレスデバッグと priv-kit の再接続を試み、Aiphone はバックグラウンドで通話を監視します。初回の priv-kit 接続後に必要な権限を取得します。ワイヤレスデバッグが自動で再び有効になるため、信頼できるネットワークでのみ使用してください。"
+                    android:textColor="@color/sub_text"
+                    android:textSize="12sp" />
 
                 <!-- Gemini キー -->
                 <LinearLayout
